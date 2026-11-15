@@ -168,7 +168,7 @@ body.res::before{opacity:0}
   <div class="map" id="map" aria-hidden="true"></div>
   <p class="lead">21 questions, 6 areas, about 6 minutes. Each one asks about something that has actually happened: a real enquiry, a real proposal, a real conversation. Pick the answer that is true, not the one that sounds best.</p><p class="mu" style="margin-top:.8rem;font-size:.95rem">Built for independent consultants and other B2B service providers whose work is hard to explain in 1 sentence.</p>
   <div class="chips"><span>21 questions</span><span>6 zones</span><span>~6 min</span><span>Earn XP</span></div>
-  <div class="act"><button class="btn go" onclick="start()">▶ Start your quest</button></div>
+  <div id="rs"></div><div class="act" id="st"><button class="btn go" onclick="start()">▶ Start the free scorecard</button></div>
   <p class="mu" style="margin-top:1rem;font-size:.9rem"><em>This is a check on your recent history. It shows where to look, not what buyers think.</em></p>
 </section>
 
@@ -183,7 +183,7 @@ body.res::before{opacity:0}
 <section class="s" id="gate">
   <div class="trophy" aria-hidden="true"><div class="md"><svg viewBox="0 0 24 24"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4v1a4 4 0 0 0 4 4M16 6h4v1a4 4 0 0 1-4 4M12 14v4M8 20h8"/></svg></div></div><br><p class="mono">Quest complete ✓</p><p class="gx" id="gx"></p>
   <h2 style="margin-top:1rem">Your results <span class="it">are ready.</span></h2>
-  <p class="lead">Enter your details to see your score across all 6 areas, where to start, and what to do next.</p>
+  <p class="lead">Enter your details to unlock your score across all 6 areas, find out where to start, and get your personalized next step.</p>
   <form class="card" id="gf" novalidate>
     <input class="hp" name="bot-field" tabindex="-1" autocomplete="off">
     <div class="row2"><div><label for="fn">First name</label><input id="fn" required autocomplete="given-name"></div><div><label for="em">Email address</label><input id="em" type="email" required autocomplete="email"></div></div>
@@ -206,7 +206,7 @@ body.res::before{opacity:0}
 <div id="lv" aria-live="polite"></div>
 <footer>© Brenda Blanche · Market Perception Strategist</footer>
 <script>
-var LINKS={home:"https://brendablanche.site",clarity:"https://clarity.brendablanche.site",blueprint:"https://blueprint.brendablanche.site",privacy:"https://privacy.brendablanche.site"};
+var LINKS={home:"https://brendablanche.site",clarity:"https://clarity.brendablanche.site",blueprint:"https://blueprint.brendablanche.site",build:"https://blueprint.brendablanche.site",call15:"https://cal.com/brenda-blanche/clarity-call",privacy:"https://privacy.brendablanche.site"};
 document.querySelectorAll("[data-l]").forEach(function(a){a.href=LINKS[a.dataset.l]});
 
 /* ---------- DATA ---------- */
@@ -341,21 +341,39 @@ function board(){var d=R.ds,tot=R.tot,cx=150,cy=130,Rr=92,h='',pts=[],dots='',la
 function boardAnim(){var b=$("#bd");if(!b)return;setTimeout(function(){var r=$("#rb");if(r)r.style.strokeDashoffset=r.dataset.t},60);b.querySelectorAll("[data-n]").forEach(function(e){tween(e,0,+e.dataset.n)});setTimeout(function(){burst(b,50,"50%","18%")},500)}
 
 function show(id){document.querySelectorAll("section.s").forEach(function(s){s.classList.toggle("on",s.id===id)});document.body.classList.toggle("res",id==="res");window.scrollTo({top:0})}
-function start(){C=[];i=0;lock=true;XPS=0;show("q");draw();world(-1,function(){lock=false})}
+/* ---------- save and resume (this browser only) ----------
+   Answers and the current question are kept in this browser's localStorage so someone can leave and come back.
+   Nothing is sent anywhere until they submit their details. Cleared on Start over, after submitting, and after 30 days. */
+var SAVE_KEY="whyhireyou.progress.v1";
+function saveP(){try{if(!C.length)return;localStorage.setItem(SAVE_KEY,JSON.stringify({v:1,n:S.length,c:C,i:i,t:Date.now()}))}catch(e){}}
+function clearP(){try{localStorage.removeItem(SAVE_KEY)}catch(e){}}
+function loadP(){try{var o=JSON.parse(localStorage.getItem(SAVE_KEY)||"null");if(!o||o.v!==1||o.n!==S.length||!Array.isArray(o.c)||o.c.length>S.length)return null;
+ if(Date.now()-o.t>30*864e5){clearP();return null}
+ for(var k=0;k<o.c.length;k++){var v=o.c[k];if(v!==null&&!(Number.isInteger(v)&&v>=0&&v<S[k].a.length))return null}
+ if(!Number.isInteger(o.i)||o.i<0||o.i>=S.length)return null;
+ if(o.c.filter(function(v){return v!==null}).length===0)return null;return o}catch(e){return null}}
+function showResume(){var el=$("#rs"),st=$("#st"),o=loadP();if(!el)return;if(!o){el.innerHTML="";if(st)st.style.display="";return}
+ var done=o.c.filter(function(v){return v!==null}).length,all=done>=S.length;if(st)st.style.display="none";
+ el.innerHTML='<div class="card" style="margin-top:1.6rem"><span class="mono">Welcome back</span><h3 style="margin-top:.6rem;font-size:1.5rem">'+(all?'You finished all 21 questions.':'You answered '+done+' of 21 questions.')+'</h3><p class="p mu">Your answers are saved in this browser, so you can pick up where you left off. They stay on your device until you submit your details.</p><div class="act"><button class="btn go" type="button" onclick="resume()">▶ '+(all?'See my results':'Continue where I left off')+'</button><button class="btn o" type="button" onclick="start()">Start over</button></div></div>'}
+function resume(){var o=loadP();if(!o){start();return}
+ C=o.c.map(function(v){return v===null?undefined:v});lock=false;
+ if(C.length>=S.length&&C.every(function(v){return v!==undefined})){derive();R=score();$("#pgb").style.width="100%";document.body.style.setProperty("--gp",1);$("#gx").textContent="+"+xpAt(21)+" XP · 6 zones cleared · 21/21 answered";show("gate");return}
+ i=o.i;XPS=xpAt(i);show("q");draw()}
+function start(){clearP();C=[];i=0;lock=true;XPS=0;show("q");draw();world(-1,function(){lock=false})}
 function draw(){var s=S[i],n=S.length;$("#pgb").style.width=(i/n*100)+"%";
  var meta=s.k==="seg"?"Choose your starting point":s.k==="rt"?"Bonus round":D[s.d].f+" · "+(s.qi+1)+" of 3";
  $("#qm").textContent=meta+" · "+(i+1)+"/"+n;
  $("#as").innerHTML=s.k==="sc"&&s.qi===0?"<strong>"+D[s.d].f+".</strong> "+D[s.d].sub:(s.k==="rt"&&s.qi===0?"<strong>Bonus round: 2 quick ones about you.</strong> They don’t change your score. They help me point you to a next step that fits.":"");
  $("#nt").innerHTML=i===0?"How this works: answer about what has actually happened, not what you hope or believe. If you haven’t tried something yet, say so. That is useful to know, not a failure.":"";
  $("#qt").textContent=s.t;$("#bk").hidden=i===0;
- $("#op").innerHTML=s.a.map(function(t,n){return '<button class="opt'+(C[i]===n?' on':'')+'" style="--n:'+n+'" onclick="pick('+n+',event)"><kbd>'+"ABCDEF"[n]+'</kbd><span>'+t+'</span></button>'}).join("");hud();var q=$("#qt");q.style.animation="none";void q.offsetWidth;q.style.animation=""}
+ $("#op").innerHTML=s.a.map(function(t,n){return '<button class="opt'+(C[i]===n?' on':'')+'" style="--n:'+n+'" onclick="pick('+n+',event)"><kbd>'+"ABCDEF"[n]+'</kbd><span>'+t+'</span></button>'}).join("");hud();var q=$("#qt");q.style.animation="none";void q.offsetWidth;q.style.animation="";saveP()}
 function adv(){lock=false;if(i<S.length-1){i++;draw()}else{finish()}}
 function pick(n,ev){if(lock)return;C[i]=n;lock=true;var bs=document.querySelectorAll("#op .opt");bs.forEach(function(b,m){b.classList.toggle("on",m===n)});var b=bs[n];if(b){b.classList.add("hit");var r=b.getBoundingClientRect();xpf(r.left+r.width/2,r.top+8)}
  var s0=S[i],zc=s0.k==="sc"&&s0.qi===2,to=xpAt(i+1);tween($("#xpv"),XPS,to);XPS=to;
  setTimeout(function(){if(zc){var d0=s0.d;zoneUp(d0,function(){i++;draw();world(d0<5?d0+1:6,function(){lock=false})})}else if(i===0){i++;draw();world(0,function(){lock=false})}else adv()},zc?420:300)}
 function back(){if(i>0&&!lock){i--;draw()}}
 function derive(){A=[];for(var k=0;k<18;k++)A.push(4-C[1+k]);SEGK=SK[C[0]];RTV=[C[19]+1,C[20]+1]}
-function finish(){$("#pgb").style.width="100%";derive();R=score();document.body.style.setProperty("--gp",1);$("#gx").textContent="+"+xpAt(21)+" XP · 6 zones cleared · 21/21 answered";show("gate")}
+function finish(){saveP();$("#pgb").style.width="100%";derive();R=score();document.body.style.setProperty("--gp",1);$("#gx").textContent="+"+xpAt(21)+" XP · 6 zones cleared · 21/21 answered";show("gate")}
 
 /* scoring: 3 questions x 1-4 per area (3-12), total 18-72.
    Lowest area = starting point. If two or more areas tie at the lowest score (and it is 9 or below) the result is the combined-gap version.
@@ -378,7 +396,7 @@ $("#gf").addEventListener("submit",function(e){e.preventDefault();var n=$("#fn")
   segment:SEGK,deliver:RTV[0],help:RTV[1],score:R.tot,result_type:R.kind,
   market_problem:d[0],offer_design:d[1],positioning:d[2],evidence_trust:d[3],signals:d[4],buyer_journey:d[5],primary_gap:R.kind==="strong"?"":R.tied.map(function(x){return D[x].n}).join(" + "),secondary_gap:D[R.s2].n,primary_score:R.min,secondary_score:d[R.s2],strongest:D[R.st].n,results_url:resultsUrl(),answers:A.map(function(v,i){return{s:v,t:S[i+1].a[4-v]}})};
  try{results()}catch(err){er.innerHTML="Something went wrong showing your results ("+err.message+"). Please refresh and try again, or <a href=\"https://wa.me/237672411155\">message me</a> and I’ll send them to you.";er.style.display="block";b.disabled=false;b.textContent="Unlock my results →";return}
- try{fetch("/api/scorecard",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify(pl)}).catch(function(){})}catch(x){}
+ clearP();try{fetch("/api/scorecard",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify(pl)}).catch(function(){})}catch(x){}
 });
 
 /* ---------- RESULTS ---------- */
@@ -392,20 +410,30 @@ function segCard(){var g=SG[SEGK];if(!g||SEGK==="X")return "";
   :"Your answers point somewhere slightly different. Your lowest area is <strong>"+fn+"</strong>. That doesn’t make what you feel any less real. It can mean the cause sits before the point where you notice it.";
  return '<div class="card seg"><span class="mono">You told us</span><h3 style="margin-top:.6rem;font-size:1.5rem">“'+g.o+'”</h3><p class="p">'+g.p+'</p><p class="p">'+tail+'</p></div>'}
 
-function ctaHtml(){var ready=RTV[0],help=RTV[1],strong=R.kind==="strong";
- var sug=help===1?1:help===2?2:help===3?3:(strong?1:2);
- var tag=function(n){return sug===n?'<span class="mono" style="display:inline-block;margin-bottom:.3rem">Suggested for you</span><br>':''};
- var o1='<div>'+tag(1)+'<h3 style="font-size:1.4rem;margin-top:1.4rem">Option 1: Try 1 step on your own</h3><p class="p mu">Pick your top area and make 1 change you can test this week. Then watch how people respond. You don’t need to change everything at once.</p></div>';
- var o2='<div>'+tag(2)+'<h3 style="font-size:1.4rem;margin-top:1.4rem">Option 2: Book a 90-minute Clarity Call ($27)</h3><p class="p mu">A small first step. In 90 minutes, 1-on-1, we look at your Scorecard next to what people actually see: your profile, your offer and your proof. You leave knowing what to fix first.</p><div class="act"><a class="btn" data-l="clarity" href="#">Book your Clarity Call →</a></div><p class="mu" style="font-size:.88rem;margin-top:.6rem">The call is a working session. It does not promise clients, sales or income.</p></div>';
- var o3='<div>'+tag(3)+'<h3 style="font-size:1.4rem;margin-top:1.6rem">Option 3: Explore the 8-week Blueprint</h3><p class="p mu">The Blueprint is 8 weeks, 1-on-1. We choose who you help, turn your skills into 1 clear service with a price you can say out loud, build the words and proof around it, then test it with real people.</p><div class="act"><a class="btn o" data-l="blueprint" href="#">Explore the 8-week Blueprint</a></div><p class="mu" style="font-size:.88rem;margin-top:.6rem">The Blueprint is not for everyone. The right next step depends on your situation and how ready you are to do the work.</p></div>';
+/* Which next step they are shown. Same rule as OFFER_PATH in worker.js, so keep the two in step.
+   Answers: RTV[0] = delivered this for a paying client (1 yes more than once, 2 yes not recently, 3 not as paid work yet, 4 no).
+            RTV[1] = what they did the last time they wanted help (1 on their own, 2 talked it through, 3 paid for guided help, 4 nothing yet).
+   The Build is by application, and the application screens fit. */
+function pathFor(){var ready=RTV[0],help=RTV[1],strong=R.kind==="strong",nrw=R.kind==="single"&&R.tied[0]===5;
+ if(!ready||!help)return"self_guided";
+ if(ready===4)return"no_pitch";
+ if(help===1||strong)return"self_guided";
+ if(help===3&&ready<=2&&!nrw)return"build";
+ return"clarity_call"}
+function ctaHtml(){var ready=RTV[0],help=RTV[1],p=pathFor(),showB=ready>0&&ready<=2&&help!==1&&R.kind!=="strong";
+ var tag=function(k){return p===k?'<span class="mono" style="display:inline-block;margin-bottom:.3rem">Suggested for you</span><br>':''};
+ var o1='<div>'+tag("self_guided")+'<h3 style="font-size:1.4rem;margin-top:1.4rem">Try 1 step on your own</h3><p class="p mu">Pick your top area and make 1 change you can test this week. Then watch how people respond. You don’t need to change everything at once.</p></div>';
+ var o2='<div>'+tag("clarity_call")+'<h3 style="font-size:1.4rem;margin-top:1.4rem">Book a Clarity Call</h3><p class="p mu">A 1-on-1 working session. We look at your Scorecard next to what people actually see: your profile, your offer and your proof. You leave knowing what to fix first.</p><div class="act"><a class="btn" data-l="clarity" href="#">Book a Clarity Call →</a></div><p class="mu" style="font-size:.88rem;margin-top:.6rem">The booking page has the details. The call is a working session and does not promise clients, sales or income.</p></div>';
+ var o3='<div>'+tag("build")+'<h3 style="font-size:1.4rem;margin-top:1.6rem">Apply for the Market Perception Build</h3><p class="p mu">The Build is a done-for-you, 14-day sprint for experienced B2B consultants. I map your expertise and your buyers’ own words, shape 1 clear entry offer and your positioning, then write your LinkedIn profile and your first 10 posts. It takes about 2.5 hours of your time.</p><div class="act"><a class="btn" data-l="build" href="#">Apply for the Build →</a><a class="btn o" data-l="call15" href="#">Book a 15-minute call</a></div><p class="mu" style="font-size:.88rem;margin-top:.6rem">By application. Applying doesn’t commit you to buying, and the page has the current price and availability. It is not for beginners, or for anyone who wants guaranteed revenue.</p></div>';
  var wa='<h3 style="font-size:1.4rem;margin-top:1.8rem">Or talk it through first</h3><p class="p mu">Not sure which step fits? Message me on WhatsApp and tell me what your results said.</p><div class="act"><a class="btn o" data-l="wa" href="#">Message me on WhatsApp</a></div>';
- var intro='<span class="mono">Want a clearer answer than a score can give?</span><p class="p">Your Scorecard points to where to look, based on what you told us happened. But a score can’t tell you exactly why someone went quiet, hesitated at your price, or chose someone else. To find that out, we look at what buyers actually saw and said.</p>';
+ var intro='<span class="mono">Want a clearer answer than a score can give?</span><p class="p">Your result is not just a score. It is a signal about how your expertise may currently be perceived. The next step is closing the gap between the value you know you deliver and what a buyer can clearly understand, trust and act on.</p><p class="p">Your Scorecard points to where to look, based on what you told us happened. But a score can’t tell you exactly why someone went quiet, hesitated at your price, or chose someone else. To find that out, we look at what buyers actually saw and said.</p>';
  var body;
- if(ready===4){body='<span class="mono">Your next step</span><p class="p">You told us you’re not ready to deliver this to a paying client yet, so a call or a program isn’t the right step right now. Work through the steps above, and the one in the card before this.</p>'+wa}
+ if(p==="no_pitch"){body='<span class="mono">Your next step</span><p class="p">You told us you’re not ready to deliver this to a paying client yet, so a call or a program isn’t the right step right now. Work through the steps above, and the one in the card before this.</p>'+wa}
+ else if(p==="build"){body=intro+o3+o2+o1+wa}
+ else if(p==="clarity_call"){body=intro+o2+(showB?o3:"")+o1+wa}
  else if(help===1){body=intro+o1+o2+wa}
- else if(help===3){body=intro+o3+o2+o1+wa}
- else{body=intro+o1+o2+o3+wa}
- if(ready===3)body='<p class="mu" style="margin-bottom:1rem"><em>You said you haven’t delivered this for a client yet. The first proof you build will matter more than polishing the message.</em></p>'+body;
+ else{body=intro+o1+o2+(showB?o3:"")+wa}
+ if(ready===3)body='<p class="mu" style="margin-bottom:1rem"><em>You said you haven’t delivered this for a paying client yet. The first proof you build will matter more than polishing the message.</em></p>'+body;
  return '<div class="card" id="cta" style="margin-top:2.2rem">'+body+'</div>'}
 
 function evCard(){var n=A.filter(function(v){return v>=3}).length,w=D.filter(function(x,di){return A.slice(di*3,di*3+3).filter(function(v){return v>=3}).length<2}).map(function(x){return x.f}),
@@ -415,6 +443,8 @@ function results(){var d=R.ds,h="";
  h+='<p class="mono">'+(R.name?R.name+', your':'Your')+' results</p><h2 style="margin-top:.8rem">Your answers give us <span class="it">a starting point.</span></h2>';
  h+='<p class="lead">You may not need more skills, more posts, or a complete rebrand.</p><p class="lead" style="margin-top:.8rem;font-size:1.05rem">You may need to choose and make clear what exactly you sell. You may need proof people can see. Or you may need to make it easier for interested people to take the next step.</p>';
  h+='<p class="note2 mu">Your scores show where to look. They reflect what you told us has happened. They are not a verdict on your skill, and they are not proof of what buyers think.</p>';
+ var bo=R.kind==="strong"?"No area scored as a priority, so the next step is to test what you have against what a stranger sees.":"Based on your answers, your biggest opportunity is <strong>"+R.tied.map(function(x){return D[x].f}).join(" + ")+"</strong>. "+(R.kind==="combined"?"More than 1 area scored equally low, so start with the first 2 in your action plan.":RES[D[R.tied[0]].k].h+".");
+ h+='<div class="card seg"><span class="mono">Your biggest opportunity</span><p class="p" style="font-size:1.15rem">'+bo+'</p>'+(R.kind==="strong"?'':'<p class="p">Potential clients may not yet be able to see what you do, why it matters, or why they should choose you. This is rarely a confidence problem. More often it is a clarity problem, and clarity can be built.</p>')+'</div>';
  h+=board();h+=segCard();h+=evCard();
  h+='<div class="card"><span class="mono">Your 6-area breakdown</span><p class="mu" style="margin-top:.6rem;font-size:.95rem">Each area is scored out of 12. Here is what each one covers and what your answers say about it.</p><div class="bars">'+D.map(function(x,di){var s=d[di],bi=s>=10?0:s>=7?1:2,isgap=R.kind!=="strong"&&R.tied.indexOf(di)>-1;return '<div class="bar'+(isgap?' gap':'')+'"><div class="l"><div><b class="ic2">'+ico(di)+'</b>'+x.f+(di===R.st&&R.kind!=="strong"?'<span class="tag">STRONGEST</span>':'')+'</div><span>'+s+'/12 · '+dband(s)+'</span></div><div class="t"><i data-w="'+(s/12*100)+'"></i></div><p class="ar"><b>What this area is:</b> '+WHAT[x.k]+'</p><p class="ar"><b>What your result says:</b> '+SAYS[x.k][bi]+'</p></div>'}).join("")+'</div>'
   +'<div class="leg"><div><b>10–12 · Stronger foundation.</b> This looks fairly solid for now.</div><div><b>7–9 · Inconsistent or incomplete.</b> Parts are in place, but something is unclear or missing.</div><div><b>3–6 · Priority to investigate.</b> This is where to look first.</div></div>'
@@ -436,6 +466,7 @@ function results(){var d=R.ds,h="";
  var el=$("#res");el.innerHTML=h;el.querySelectorAll("[data-l]").forEach(function(a){a.href=LINKS[a.dataset.l]});show("res");boardAnim();
  setTimeout(function(){document.querySelectorAll(".bar .t i").forEach(function(b){b.style.width=b.dataset.w+"%"})},250)}
 
+showResume();
 /* results link from the email: ?a=<18 digits>&g=<A-E or X>&r=<2 digits>&n=<name>. Older links without g and r still work. */
 (function(){var q=new URLSearchParams(location.search),a=q.get("a"),g=q.get("g"),r=q.get("r");
  if(a&&/^[1-4]{18}$/.test(a)){A=a.split("").map(Number);SEGK=/^[A-EX]$/.test(g||"")?g:"X";RTV=/^[1-4]{2}$/.test(r||"")?r.split("").map(Number):[0,0];R=score();R.name=(q.get("n")||"").slice(0,40);try{results()}catch(e){}}})();
