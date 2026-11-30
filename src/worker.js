@@ -297,6 +297,115 @@ const resend = (
     })
   });
 
+/*
+  Participant Email 1: the result email. Drop-in replacement.
+
+  Replaces the old firstEmailText() and firstEmail() functions.
+  Uses helpers that already exist in worker.js: esc, firstNameOf, fr, SEGL.
+
+  Subject:  Your result, and the part I'd question
+  Preview:  Your 6 scores are inside. Here is what they cannot prove.
+
+  The scores are read from the "a" answers in the results link the worker
+  already receives, so no function call or argument had to change.
+  If the link cannot be read, the email sends without the numbers.
+
+  Rules followed: no em-dashes, digits for every figure, no pitch in this email
+  (1 primary action: open the result), no free-text answers repeated back.
+*/
+
+const FIRST_EMAIL_SUBJECT = 'Your result, and the part I’d question';
+const FIRST_EMAIL_PREVIEW =
+  'Your 6 scores are inside. Here is what they cannot prove.';
+
+const num = v => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+};
+
+const scoresFromUrl = url => {
+  try {
+    const a = new URL(String(url || '')).searchParams.get('a') || '';
+
+    if (!/^[1-4]{18}$/.test(a)) return null;
+
+    const s = [...a].map(Number);
+    const areas = [0, 1, 2, 3, 4, 5].map(
+      i => s[i * 3] + s[i * 3 + 1] + s[i * 3 + 2]
+    );
+
+    return {
+      total: areas.reduce((x, y) => x + y, 0),
+      area: Math.min(...areas)
+    };
+  } catch {
+    return null;
+  }
+};
+
+/* Builds every sentence once, so the HTML and plain-text versions always match. */
+
+function firstEmailParts(name, kind, gaps, url, consent, seg) {
+  const scores = scoresFromUrl(url);
+  const firstName = firstNameOf(name);
+  const total = num(scores && scores.total);
+  const area = num(scores && scores.area);
+  const labels = (gaps || []).map(fr);
+  const strong = kind === 'strong';
+  const tied = !strong && labels.length >= 2;
+
+  const intro = total
+    ? `Here is your Why-Hire-You Scorecard result: <strong>${total}/72</strong>.`
+    : 'Your Why-Hire-You Scorecard result is ready.';
+
+  let opening;
+
+  if (strong) {
+    opening =
+      'None of your 6 areas scored in the priority bands. Your next step is not to invent a problem. It is to check whether someone unfamiliar with your work understands the offer you believe is clear.';
+  } else if (tied) {
+    const a = `<strong>${esc(labels[0])}</strong>`;
+    const b = `<strong>${esc(labels[1])}</strong>`;
+    const each = area ? ` (${area}/12 each)` : '';
+    const more =
+      labels.length > 2
+        ? ' The full breakdown shows the remaining tie.'
+        : '';
+
+    opening =
+      `Your answers point to a tie: ${a} and ${b}${each}. They may be connected. Your result shows which one to examine first. Change 1 thing before you change the other.${more}`;
+  } else if (labels.length === 1) {
+    const score = area ? ` (${area}/12)` : '';
+
+    opening =
+      `The area I would examine first is <strong>${esc(labels[0])}</strong>${score}. That is a starting point to investigate, not a judgment about your ability.`;
+  } else {
+    opening =
+      'Your result shows where I would look first. It is a starting point to investigate, not a judgment about your ability.';
+  }
+
+  const told =
+    seg && seg !== 'X' && SEGL[seg] ? SEGL[seg] : '';
+
+  const ask = strong
+    ? 'So when you open your result, do not go looking for a problem to fix. Ask:'
+    : 'So when you open your result, do not try to fix all 6 areas. Look for the area marked “Start here”, then ask:';
+
+  const optIn = consent
+    ? 'You opted in to my practical emails, so over the next 12 days I will send you a few short exercises. Each one builds on this result, and each one is something you can use in a real buyer conversation.'
+    : 'This is the result email you asked for. You did not opt in to my practical emails, so I will not add you to that series.';
+
+  return { firstName, total, intro, opening, told, ask, optIn };
+}
+
+const strip = html =>
+  html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"');
+
 /* Participant Email 1: plain-text alternative. */
 
 function firstEmailText(
@@ -308,86 +417,51 @@ function firstEmailText(
   seg,
   path
 ) {
-  const firstName = firstNameOf(name);
-  const gapLabel = gaps.map(fr).join(' + ');
-
-  const resultLine =
-    kind === 'strong'
-      ? 'None of your six areas fell into the lower bands. That is a useful starting point, not a claim about what every buyer sees.'
-      : kind === 'combined' && gapLabel
-        ? `More than one area scored equally low: ${gapLabel}. Your answers suggest there may be more than one place to investigate.`
-        : gapLabel
-          ? `One area worth investigating first is ${gapLabel}. Your answers point us there; recent buyer evidence will help us understand what needs changing.`
-          : 'Your results show where to investigate first. Recent buyer evidence will help us understand what needs changing.';
+  const x = firstEmailParts(name, kind, gaps, url, consent, seg);
 
   const lines = [
-    `Hi ${firstName},`,
+    `Hi ${x.firstName},`,
     '',
-    'Your Why-Hire-You Scorecard results are ready.',
+    strip(x.intro),
     '',
-    'Inside, you’ll find your breakdown across all six areas, where to investigate first, and practical next steps based on your answers.',
-    '',
-    `VIEW MY RESULTS: ${url}`,
+    strip(x.opening),
     ''
   ];
 
-  if (seg && seg !== 'X' && SEGL[seg]) {
-    lines.push(
-      'What you told me:',
-      `"${SEGL[seg]}"`,
-      ''
-    );
+  if (x.told) {
+    lines.push('What you told me:', `"${x.told}"`, '');
   }
 
   lines.push(
-    resultLine,
+    'Your full breakdown across the 6 areas, and your plan for what to try next:',
     '',
-    'Before you rewrite anything, check what actually happened.',
+    `VIEW MY RESULT: ${url}`,
     '',
-    'Think of your last three genuine opportunities: an enquiry, a referral, a proposal or a serious conversation about your work.',
+    'The score is useful because it is built from things that actually happened: enquiries, client conversations, proposals, referrals, and what people saw before they spoke to you.',
     '',
-    'For each one, write down:',
-    '- Where the person came from.',
-    '- The problem they described, in their own words.',
-    '- What they asked you about.',
-    '- What happened next.',
+    'But there is 1 thing I would not let it do.',
     '',
-    'If you do not know why someone went quiet, write "unknown". A missing answer is more useful than a confident guess.',
+    'I would not let it speak for a buyer you have not asked.',
     '',
-    'This gives you something to compare with your scorecard: do your recent opportunities point to the same area, or suggest a different question to investigate?',
-    ''
-  );
-
-  if (consent && path !== 'no_pitch') {
-    lines.push(
-      'Map it. Position it. Express it.',
-      '',
-      'That is the approach behind the Build: investigate what the market is showing us, define your position and service, then express them through your LinkedIn profile, posts and message openers.',
-      '',
-      'If you want help turning the evidence into something concrete—not just another list of things to fix—you can explore the Build here.',
-      '',
-      `See how the Build works: ${BUILD_URL}`,
-      ''
-    );
-  }
-
-  if (consent) {
-    lines.push(
-      'In the next email, I’ll show you how to look for patterns in your recent opportunities before deciding what to change.',
-      ''
-    );
-  }
-
-  lines.push(
+    'A low score can point to something you have not checked yet. A strong score can still hide a message that makes perfect sense to you and very little sense to a stranger.',
+    '',
+    x.ask,
+    '',
+    '"What happened in a real buyer conversation that would confirm or challenge this?"',
+    '',
+    'That question is worth more than a new LinkedIn headline written from guesswork.',
+    '',
+    x.optIn,
+    '',
     'Brenda',
     'Market Perception Strategist',
     '',
-    'You are receiving this email because you completed the Why-Hire-You Scorecard and requested your results.'
+    'You are receiving this email because you completed the Why-Hire-You Scorecard and asked for your result.'
   );
 
   if (consent) {
     lines.push(
-      'You also opted in to practical follow-up emails. You can unsubscribe using the link in those follow-up emails.'
+      'You also opted in to practical follow-up emails. You can unsubscribe using the link in those emails.'
     );
   }
 
@@ -396,84 +470,49 @@ function firstEmailText(
 
 /* Participant Email 1: branded HTML. */
 
-function firstEmail(name, kind, gaps, url, consent, seg, path) {
-  const firstName = firstNameOf(name);
-  const gapLabel = gaps.map(fr).join(' + ');
+function firstEmail(
+  name,
+  kind,
+  gaps,
+  url,
+  consent,
+  seg,
+  path
+) {
+  const x = firstEmailParts(name, kind, gaps, url, consent, seg);
 
-  const resultLine =
-    kind === 'strong'
-      ? 'None of your six areas fell into the lower bands. That is a useful starting point, not a claim about what every buyer sees.'
-      : kind === 'combined' && gapLabel
-        ? `More than one area scored equally low: <strong>${esc(gapLabel)}</strong>. Your answers suggest there may be more than one place to investigate.`
-        : gapLabel
-          ? `One area worth investigating first is <strong>${esc(gapLabel)}</strong>. Your answers point us there; recent buyer evidence will help us understand what needs changing.`
-          : 'Your results show where to investigate first. Recent buyer evidence will help us understand what needs changing.';
+  const body =
+    "font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;";
 
-  const situation =
-    seg && seg !== 'X' && SEGL[seg]
-      ? `
+  const p = (text, extra = 'margin:0 0 18px;') =>
+    `<p style="${extra}${body}">${text}</p>`;
+
+  const told = x.told
+    ? `
         <p style="margin:0 0 10px;font:700 11px/1.5 Arial,Helvetica,sans-serif;color:#C00068;letter-spacing:.12em;text-transform:uppercase;">
           What you told me
         </p>
-        <p style="margin:0 0 18px;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-          &ldquo;${esc(SEGL[seg])}&rdquo;
+        <p style="margin:0 0 18px;${body}">
+          &ldquo;${esc(x.told)}&rdquo;
         </p>`
-      : '';
-
-  const buildSection =
-    consent && path !== 'no_pitch'
-      ? `
-        <tr>
-          <td style="padding:0 24px 28px;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#E4007C;">
-              <tr>
-                <td style="padding:20px 18px;">
-                  <p style="margin:0 0 10px;font:700 11px/1.5 Arial,Helvetica,sans-serif;color:#FFFFFF;letter-spacing:.12em;text-transform:uppercase;">
-                    Map it. Position it. Express it.
-                  </p>
-                  <p style="margin:0;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#FFFFFF;">
-                    That is the approach behind the Build: investigate what the market is showing us, define your position and service, then express them through your LinkedIn profile, posts and message openers.
-                  </p>
-                </td>
-              </tr>
-            </table>
-
-            <p style="margin:20px 0 14px;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-              If you want help turning the evidence into something concrete—not just another list of things to fix—you can explore the Build here.
-            </p>
-
-            <p style="margin:0;font:700 14px/1.5 Arial,Helvetica,sans-serif;">
-              <a href="${esc(BUILD_URL)}" style="color:#C00068;text-decoration:underline;">
-                See how the Build works &rarr;
-              </a>
-            </p>
-          </td>
-        </tr>`
-      : '';
-
-  const followUpSection = consent
-    ? `
-      <tr>
-        <td style="padding:0 24px 24px;">
-          <p style="margin:0;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-            In the next email, I’ll show you how to look for patterns in your recent opportunities before deciding what to change.
-          </p>
-        </td>
-      </tr>`
     : '';
+
+  const headline = x.total
+    ? `Your result: ${x.total}/72.`
+    : 'Your result is ready.';
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your Why-Hire-You Scorecard results</title>
+  <title>${esc(FIRST_EMAIL_SUBJECT)}</title>
 </head>
 
 <body style="margin:0;padding:0;background:#FAF6F1;">
 
   <div style="display:none;font-size:1px;line-height:1px;color:#FAF6F1;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">
-    Your score is a starting point. Buyer evidence tells us what to fix.
+    ${esc(FIRST_EMAIL_PREVIEW)}
   </div>
 
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FAF6F1;">
@@ -501,11 +540,11 @@ function firstEmail(name, kind, gaps, url, consent, seg, path) {
               </p>
 
               <h1 style="margin:0 0 12px;font:700 29px/1.18 Georgia,'Times New Roman',serif;color:#FFFFFF;">
-                Your results show where to look first.
+                ${esc(headline)}
               </h1>
 
               <p style="margin:0;font:400 16px/1.55 Georgia,'Times New Roman',serif;color:#FFFFFF;">
-                Not a verdict on your expertise. A starting point for investigating what buyers see.
+                A score only helps if you know how to use it. Here is how to use yours.
               </p>
 
             </td>
@@ -514,23 +553,25 @@ function firstEmail(name, kind, gaps, url, consent, seg, path) {
           <tr>
             <td style="padding:30px 24px 24px;">
 
-              <p style="margin:0 0 18px;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-                Hi ${esc(firstName)},
-              </p>
+              ${p(`Hi ${esc(x.firstName)},`)}
+              ${p(x.intro)}
 
-              <p style="margin:0 0 18px;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-                Your Why-Hire-You Scorecard results are ready.
-              </p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FAF6F1;border-left:4px solid #E4007C;margin:0 0 22px;">
+                <tr>
+                  <td style="padding:20px 18px;">
+                    ${told}
+                    <p style="margin:0;${body}">${x.opening}</p>
+                  </td>
+                </tr>
+              </table>
 
-              <p style="margin:0 0 20px;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-                Inside, you’ll find your breakdown across all six areas, where to investigate first, and practical next steps based on your answers.
-              </p>
+              ${p('Your full breakdown across the 6 areas, and your plan for what to try next:', 'margin:0 0 20px;')}
 
               <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td style="background:#E4007C;">
                     <a href="${esc(url)}" style="display:inline-block;padding:15px 22px;color:#FFFFFF;text-decoration:none;font:700 13px/1.3 Arial,Helvetica,sans-serif;letter-spacing:.04em;">
-                      VIEW MY RESULTS
+                      VIEW MY RESULT
                     </a>
                   </td>
                 </tr>
@@ -539,7 +580,7 @@ function firstEmail(name, kind, gaps, url, consent, seg, path) {
               <p style="margin:14px 0 0;font:400 13px/1.6 Arial,Helvetica,sans-serif;color:#6B625B;">
                 Button not working?
                 <a href="${esc(url)}" style="color:#C00068;text-decoration:underline;">
-                  Open your results here.
+                  Open your result here.
                 </a>
               </p>
 
@@ -549,73 +590,41 @@ function firstEmail(name, kind, gaps, url, consent, seg, path) {
           <tr>
             <td style="padding:0 24px 26px;">
 
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FAF6F1;border-left:4px solid #E4007C;">
+              ${p('The score is useful because it is built from things that actually happened: enquiries, client conversations, proposals, referrals, and what people saw before they spoke to you.')}
+
+              <p style="margin:0 0 14px;font:700 19px/1.4 Georgia,'Times New Roman',serif;color:#C00068;">
+                But there is 1 thing I would not let it do.
+              </p>
+
+              ${p('I would not let it speak for a buyer you have not asked.')}
+              ${p('A low score can point to something you have not checked yet. A strong score can still hide a message that makes perfect sense to you and very little sense to a stranger.')}
+              ${p(esc(x.ask), 'margin:0 0 14px;')}
+
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px;">
                 <tr>
-                  <td style="padding:20px 18px;">
-                    ${situation}
-                    <p style="margin:0;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-                      ${resultLine}
-                    </p>
+                  <td style="border-left:4px solid #E4007C;padding:4px 0 4px 16px;font:italic 400 18px/1.55 Georgia,'Times New Roman',serif;color:#14100F;">
+                    What happened in a real buyer conversation that would confirm or challenge this?
                   </td>
                 </tr>
               </table>
 
-            </td>
-          </tr>
+              ${p('That question is worth more than a new LinkedIn headline written from guesswork.')}
+              ${p(esc(x.optIn), 'margin:0 0 22px;')}
 
-          <tr>
-            <td style="padding:0 24px 26px;">
-
-              <p style="margin:0 0 14px;font:700 19px/1.4 Georgia,'Times New Roman',serif;color:#C00068;">
-                Before you rewrite anything, check what actually happened.
-              </p>
-
-              <p style="margin:0 0 16px;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-                Think of your last three genuine opportunities: an enquiry, a referral, a proposal or a serious conversation about your work.
-              </p>
-
-              <p style="margin:0 0 12px;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-                For each one, write down:
-              </p>
-
-              <ul style="margin:0 0 18px;padding-left:20px;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-                <li style="margin-bottom:8px;">Where the person came from.</li>
-                <li style="margin-bottom:8px;">The problem they described, in their own words.</li>
-                <li style="margin-bottom:8px;">What they asked you about.</li>
-                <li>What happened next.</li>
-              </ul>
-
-              <p style="margin:0 0 16px;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-                If you do not know why someone went quiet, write <em>unknown</em>. A missing answer is more useful than a confident guess.
-              </p>
-
-              <p style="margin:0;font:400 16px/1.65 Georgia,'Times New Roman',serif;color:#14100F;">
-                This gives you something to compare with your scorecard: do your recent opportunities point to the same area, or suggest a different question to investigate?
+              <p style="margin:0;${body}">
+                Brenda<br>
+                <span style="font:400 13px/1.6 Arial,Helvetica,sans-serif;color:#6B625B;">Market Perception Strategist</span>
               </p>
 
             </td>
           </tr>
 
-          ${buildSection}
-          ${followUpSection}
-
           <tr>
-            <td style="padding:0 24px 28px;">
-              <p style="margin:0 0 4px;font:700 19px/1.3 Georgia,'Times New Roman',serif;color:#14100F;">
-                Brenda
-              </p>
-              <p style="margin:0;font:400 12px/1.5 Arial,Helvetica,sans-serif;color:#6B625B;letter-spacing:.05em;">
-                MARKET PERCEPTION STRATEGIST
-              </p>
-            </td>
-          </tr>
-
-          <tr>
-            <td style="background:#FAF6F1;border-top:1px solid #E6DFD8;padding:18px 24px 22px;">
-              <p style="margin:0;font:400 11px/1.6 Arial,Helvetica,sans-serif;color:#6B625B;">
-                Brenda Blanche · You are receiving this email because you completed the Why-Hire-You Scorecard and requested your results.${
+            <td style="padding:18px 24px 26px;border-top:1px solid #EFE6DC;">
+              <p style="margin:0;font:400 12px/1.6 Arial,Helvetica,sans-serif;color:#6B625B;">
+                You are receiving this email because you completed the Why-Hire-You Scorecard and asked for your result.${
                   consent
-                    ? ' You also opted in to practical follow-up emails. You can unsubscribe using the link in those follow-up emails.'
+                    ? ' You also opted in to practical follow-up emails. You can unsubscribe using the link in those emails.'
                     : ''
                 }
               </p>
@@ -1043,7 +1052,7 @@ async function handle(request, env) {
         ? sendChecked(
             env,
             email,
-            `${firstNameOf(name)}, your results show where to look first`,
+            FIRST_EMAIL_SUBJECT,
             firstEmail(
               name,
               kind,
